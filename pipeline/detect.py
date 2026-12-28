@@ -454,7 +454,13 @@ def _run_yolo_detection(
             current_unix_ts = _frame_ts_unix(frame_idx, fps, clip_start_time)
 
             # Run YOLO inference
-            results = model.track(frame, persist=True, classes=[PERSON_CLASS_ID], verbose=False)
+            results = model.track(
+                frame,
+                persist=True,
+                classes=[PERSON_CLASS_ID],
+                tracker="bytetrack.yaml",
+                verbose=False,
+            )
 
             track_ids_in_frame: List[int] = []
             bboxes_pixel: List[Tuple[float, float, float, float]] = []

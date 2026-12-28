@@ -91,7 +91,7 @@ Supports 3 stores: **STORE_BLR_002**, **STORE_1**, and **STORE_2**. The dashboar
 CCTV cameras (RTSP / MP4)
         │
         ▼
-  pipeline/detect.py          ← YOLOv8n detection + Ultralytics built-in tracking
+  pipeline/detect.py          ← YOLOv8n detection + ByteTrack tracking
   pipeline/tracker.py         ← Re-ID: maps track IDs to stable visitor IDs
   pipeline/emit.py            ← Event builder (ENTRY / ZONE_ENTER / EXIT …)
         │  HTTP POST (batch, ≤500 events)
@@ -180,7 +180,7 @@ Bottom section lists every camera the API has seen events from, with lag in seco
 ## How the pipeline feeds the API
 
 1. `detect.py` reads each video frame (live RTSP or recorded `.mp4`) and runs **YOLOv8n** to detect `person` bounding boxes.
-2. `detect.py` follows people between frames with Ultralytics' built-in tracker (`model.track()`, default config). `tracker.py` gives each track ID a stable `visitor_id`, matches people who come back to recent visitors by colour histogram, and applies staff-like movement heuristics.
+2. `detect.py` follows people between frames with **ByteTrack** (`model.track()` with `bytetrack.yaml`). `tracker.py` gives each track ID a stable `visitor_id`, matches people who come back to recent visitors by colour histogram, and applies staff-like movement heuristics.
 3. `detect.py` maps spatial zones from `store_layout.json` onto pixel coordinates. When a tracked person crosses a zone boundary it emits the appropriate `EventType` (ENTRY, ZONE_ENTER, ZONE_DWELL, BILLING_QUEUE_JOIN, EXIT, REENTRY).
 4. Events are batched (≤ 500) and POSTed to `/events/ingest`. The endpoint is idempotent — re-sending the same `event_id` increments the `duplicate` counter without writing a second row.
 5. Every event keeps its raw `confidence` and includes review metadata for low-confidence detections, ambiguous re-entry matches, and staff heuristics.
