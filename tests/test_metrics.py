@@ -382,6 +382,66 @@ class TestHeatmapEndpoint:
         assert resp.json()["queue_depth"] == 0
 
 
+class TestStaffAreNotCounted:
+    """Events flagged is_staff must not reach the customer-facing numbers."""
+
+    @staticmethod
+    def _dwell(visitor_id: str, zone_id: str, dwell_ms: int, is_staff: bool = False) -> dict:
+        return _ev(
+            visitor_id,
+            EventType.ZONE_DWELL,
+            zone_id=zone_id,
+            camera_id="CAM_FLOOR_01",
+            dwell_ms=dwell_ms,
+            is_staff=is_staff,
+        )
+
+    @pytest.mark.asyncio
+    async def test_heatmap_counts_only_customers(self, async_client):
+        await _ingest(async_client, [
+            self._dwell("V_CUST", "SKINCARE", 30_000),
+            self._dwell("V_STAFF", "SKINCARE", 90_000, is_staff=True),
+            self._dwell("V_STAFF", "STOCKROOM", 90_000, is_staff=True),
+        ])
+        resp = await async_client.get(f"/stores/{STORE_ID}/heatmap")
+        cells = {c["zone_id"]: c for c in resp.json()["cells"]}
+        assert list(cells) == ["SKINCARE"]
+        assert cells["SKINCARE"]["visit_count"] == 1
+        assert cells["SKINCARE"]["avg_dwell_ms"] == 30_000
+
+    @pytest.mark.asyncio
+    async def test_average_dwell_counts_only_customers(self, async_client):
+        await _ingest(async_client, [
+            self._dwell("V_CUST", "SKINCARE", 30_000),
+            self._dwell("V_STAFF", "SKINCARE", 90_000, is_staff=True),
+        ])
+        resp = await async_client.get(f"/stores/{STORE_ID}/metrics")
+        assert resp.json()["avg_dwell_per_zone"] == [
+            {"zone_id": "SKINCARE", "avg_dwell_ms": 30_000, "visit_count": 1}
+        ]
+
+    @pytest.mark.asyncio
+    async def test_abandonment_rate_ignores_staff_joins(self, async_client):
+        join, abandon = EventType.BILLING_QUEUE_JOIN, EventType.BILLING_QUEUE_ABANDON
+        await _ingest(async_client, [
+            _ev("V_CUST", join),
+            _ev("V_CUST", abandon, delta_minutes=11),
+            _ev("V_STAFF", join, is_staff=True),
+        ])
+        resp = await async_client.get(f"/stores/{STORE_ID}/metrics")
+        assert resp.json()["abandonment_rate"] == 1.0
+
+    @pytest.mark.asyncio
+    async def test_abandonment_rate_ignores_staff_abandonments(self, async_client):
+        join, abandon = EventType.BILLING_QUEUE_JOIN, EventType.BILLING_QUEUE_ABANDON
+        await _ingest(async_client, [
+            _ev("V_CUST", join),
+            _ev("V_STAFF", abandon, delta_minutes=11, is_staff=True),
+        ])
+        resp = await async_client.get(f"/stores/{STORE_ID}/metrics")
+        assert resp.json()["abandonment_rate"] == 0.0
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 5. Re-entry deduplication
 # ─────────────────────────────────────────────────────────────────────────────

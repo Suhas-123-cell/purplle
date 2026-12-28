@@ -68,6 +68,7 @@ async def get_avg_dwell_per_zone(
             and_(
                 EventRow.store_id == store_id,
                 EventRow.event_type == "ZONE_DWELL",
+                EventRow.is_staff.is_(False),
                 EventRow.zone_id.isnot(None),
                 EventRow.dwell_ms <= MAX_DWELL_MS,
             )
@@ -95,6 +96,7 @@ async def get_abandonment_rate(session: AsyncSession, store_id: str) -> float:
             and_(
                 EventRow.store_id == store_id,
                 EventRow.event_type == "BILLING_QUEUE_JOIN",
+                EventRow.is_staff.is_(False),
             )
         )
     )
@@ -106,6 +108,7 @@ async def get_abandonment_rate(session: AsyncSession, store_id: str) -> float:
             and_(
                 EventRow.store_id == store_id,
                 EventRow.event_type == "BILLING_QUEUE_ABANDON",
+                EventRow.is_staff.is_(False),
             )
         )
     )

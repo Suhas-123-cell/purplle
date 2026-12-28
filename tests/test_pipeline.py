@@ -36,6 +36,8 @@ from __future__ import annotations
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
 from typing import List
 from unittest.mock import MagicMock
 
@@ -511,6 +513,130 @@ class TestTrackerHeuristics:
         )
         assert second_reentry is False
         assert second_id != visitor_id
+
+
+class _FakeCapture:
+    """Stands in for cv2.VideoCapture: hands out blank frames at 1 fps."""
+
+    FPS, WIDTH, HEIGHT = "fps", "width", "height"
+
+    def __init__(self, n_frames: int, frame):
+        self._left = n_frames
+        self._frame = frame
+
+    def isOpened(self):
+        return True
+
+    def get(self, prop):
+        return {self.FPS: 1.0, self.WIDTH: 100, self.HEIGHT: 100}[prop]
+
+    def read(self):
+        if self._left == 0:
+            return False, None
+        self._left -= 1
+        return True, self._frame
+
+    def release(self):
+        pass
+
+
+def _run_detect(monkeypatch, frames, camera_id, zones):
+    """
+    Run the real detection loop of detect.py on scripted people.
+
+    frames: one dict per frame, track_id -> (x1, y1, x2, y2) on a 100x100 image.
+    Only the video file and the YOLO model are replaced.
+    """
+    np = pytest.importorskip("numpy")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "pipeline"))
+    monkeypatch.setitem(sys.modules, "ultralytics", MagicMock())
+    import detect
+
+    script = iter(frames)
+
+    def track(frame, **kwargs):
+        boxes = [
+            SimpleNamespace(id=[tid], conf=[0.9], xyxy=[bbox])
+            for tid, bbox in next(script).items()
+        ]
+        return [SimpleNamespace(boxes=boxes)]
+
+    capture = _FakeCapture(len(frames), np.zeros((100, 100, 3), dtype=np.uint8))
+    monkeypatch.setattr(detect, "YOLO", lambda weights: SimpleNamespace(track=track), raising=False)
+    monkeypatch.setattr(
+        detect,
+        "cv2",
+        SimpleNamespace(
+            VideoCapture=lambda path: capture,
+            CAP_PROP_FPS=_FakeCapture.FPS,
+            CAP_PROP_FRAME_WIDTH=_FakeCapture.WIDTH,
+            CAP_PROP_FRAME_HEIGHT=_FakeCapture.HEIGHT,
+        ),
+        raising=False,
+    )
+    return detect._run_yolo_detection(
+        video_path="scripted.mp4",
+        camera_id=camera_id,
+        store_id=STORE_ID,
+        layout={"zones": zones},
+        emitter=detect.EventEmitter(store_id=STORE_ID),
+        tracker=detect.VisitorTracker(),
+        sample_every=1,
+        is_entry_camera="ENTRY" in camera_id,
+        clip_start_time="2026-04-10T10:00:00Z",
+    )
+
+
+class TestDetectionLoop:
+    """Runs detect.py's real loop on scripted people."""
+
+    ENTRY_ZONES = [{"id": "ENTRY_ZONE", "type": "entry", "camera": "CAM_ENTRY_01"}]
+    # Quadrants are filled in order: top left, top right, bottom left, bottom right
+    TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT = (5, 5, 25, 45), (70, 5, 90, 45), (5, 55, 25, 95)
+    NEXT_TO_BOTTOM_LEFT = (10, 55, 30, 95)
+
+    def test_group_that_stays_together_is_reported_once(self, monkeypatch):
+        together = {1: (10, 10, 30, 60), 2: (25, 10, 45, 60)}
+        events = _run_detect(monkeypatch, [together] * 20, "CAM_ENTRY_01", self.ENTRY_ZONES)
+
+        groups = [e for e in events if e["event_type"] == "GROUP_ENTRY"]
+        assert len(groups) == 1
+        assert groups[0]["metadata"]["group_size"] == 2
+
+    def test_group_is_reported_again_when_someone_new_joins(self, monkeypatch):
+        pair = {1: (10, 10, 30, 60), 2: (25, 10, 45, 60)}
+        trio = {**pair, 3: (12, 12, 32, 62)}
+        events = _run_detect(
+            monkeypatch, [pair] * 5 + [trio] * 5 + [pair] * 5, "CAM_ENTRY_01", self.ENTRY_ZONES
+        )
+
+        sizes = [e["metadata"]["group_size"] for e in events if e["event_type"] == "GROUP_ENTRY"]
+        assert sizes == [2, 3]
+
+    def test_group_entry_of_a_staff_visitor_is_flagged_staff(self, monkeypatch):
+        zones = [
+            {"id": z, "type": "product", "camera": "CAM_ENTRY_01"}
+            for z in ("SKINCARE", "MAKEUP", "HAIRCARE")
+        ]
+        sweep = [{1: self.TOP_LEFT}, {1: self.TOP_RIGHT}, {1: self.BOTTOM_LEFT}]
+        joined = [{1: self.BOTTOM_LEFT, 2: self.NEXT_TO_BOTTOM_LEFT}]
+        events = _run_detect(monkeypatch, sweep + joined, "CAM_ENTRY_01", zones)
+
+        groups = [e for e in events if e["event_type"] == "GROUP_ENTRY"]
+        assert [g["is_staff"] for g in groups] == [True]
+
+    def test_abandonment_by_a_staff_visitor_is_flagged_staff(self, monkeypatch):
+        zones = [
+            {"id": "SKINCARE", "type": "product", "camera": "CAM_BILLING_01"},
+            {"id": "MAKEUP", "type": "product", "camera": "CAM_BILLING_01"},
+            {"id": "BILLING", "type": "billing", "camera": "CAM_BILLING_01"},
+        ]
+        sweep = [{1: self.TOP_LEFT}, {1: self.TOP_RIGHT}]
+        waiting = [{1: self.BOTTOM_LEFT}] * 700  # past the 10 minute abandon window
+        events = _run_detect(monkeypatch, sweep + waiting, "CAM_BILLING_01", zones)
+
+        abandons = [e for e in events if e["event_type"] == "BILLING_QUEUE_ABANDON"]
+        assert [a["is_staff"] for a in abandons] == [True]
 
 
 # ─────────────────────────────────────────────────────────────────────────────

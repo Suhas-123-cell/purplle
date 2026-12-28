@@ -38,6 +38,7 @@ async def compute_heatmap(session: AsyncSession, store_id: str) -> HeatmapData:
                 EventRow.store_id == store_id,
                 EventRow.zone_id.isnot(None),
                 EventRow.event_type.in_(["ZONE_ENTER", "ZONE_DWELL"]),
+                EventRow.is_staff.is_(False),
             )
         )
         .group_by(EventRow.zone_id)
@@ -58,6 +59,7 @@ async def compute_heatmap(session: AsyncSession, store_id: str) -> HeatmapData:
                 EventRow.store_id == store_id,
                 EventRow.zone_id.isnot(None),
                 EventRow.event_type == "ZONE_DWELL",
+                EventRow.is_staff.is_(False),
                 EventRow.dwell_ms <= MAX_DWELL_MS,
             )
         )

@@ -43,6 +43,7 @@ async def _check_billing_queue_spike(
             and_(
                 EventRow.store_id == store_id,
                 EventRow.event_type == "BILLING_QUEUE_JOIN",
+                EventRow.is_staff.is_(False),
                 EventRow.timestamp >= seven_days_ago,
                 EventRow.timestamp < today_start,
             )
@@ -58,6 +59,7 @@ async def _check_billing_queue_spike(
             and_(
                 EventRow.store_id == store_id,
                 EventRow.event_type == "BILLING_QUEUE_JOIN",
+                EventRow.is_staff.is_(False),
                 EventRow.timestamp >= now - timedelta(hours=1),
                 EventRow.timestamp <= now,
             )

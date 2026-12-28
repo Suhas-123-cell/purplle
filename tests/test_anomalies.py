@@ -183,6 +183,39 @@ class TestBillingQueueSpike:
         resp = await async_client.get(f"/stores/{STORE_ID}/anomalies")
         assert resp.status_code == 200
 
+    @staticmethod
+    def _joins(prefix: str, count: int, delta_minutes: int, is_staff: bool = False) -> List[dict]:
+        return [
+            _ev(
+                f"{prefix}_{i:03d}",
+                EventType.BILLING_QUEUE_JOIN,
+                delta_minutes=delta_minutes,
+                camera_id="CAM_BILLING_01",
+                is_staff=is_staff,
+            )
+            for i in range(count)
+        ]
+
+    async def _spikes(self, async_client) -> List[dict]:
+        resp = await async_client.get(f"/stores/{STORE_ID}/anomalies")
+        return [a for a in resp.json()["anomalies"] if a["anomaly_type"] == "BILLING_QUEUE_SPIKE"]
+
+    @pytest.mark.asyncio
+    async def test_staff_joins_do_not_cause_a_queue_spike(self, async_client):
+        yesterday = -24 * 60
+        await _ingest(async_client, self._joins("V_OLD", 12, yesterday))  # 1 per hour
+        await _ingest(async_client, self._joins("V_STAFF", 5, 0, is_staff=True))
+        assert await self._spikes(async_client) == []
+
+    @pytest.mark.asyncio
+    async def test_staff_joins_do_not_raise_the_queue_baseline(self, async_client):
+        yesterday = -24 * 60
+        await _ingest(async_client, self._joins("V_OLD", 12, yesterday))  # 1 per hour
+        await _ingest(async_client, self._joins("V_STAFF", 60, yesterday, is_staff=True))
+        await _ingest(async_client, self._joins("V_NEW", 5, 0))
+        spikes = await self._spikes(async_client)
+        assert [s["context"]["avg_hourly_7d"] for s in spikes] == [1.0]
+
     def test_queue_spike_anomaly_severity_not_info(self):
         """Queue spike must be at least WARN severity (actionable)."""
         a = _make_anomaly(

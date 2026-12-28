@@ -438,6 +438,7 @@ def _run_yolo_detection(
     events: List[Dict[str, Any]] = []
     active_zones: Dict[str, str] = {}  # visitor_id → current zone_id
     entry_emitted: set[str] = set()
+    group_reported: set[str] = set()   # visitors already listed in a GROUP_ENTRY
 
     logger.info("Processing %s with YOLO (sample_every=%d)…", video_path, sample_every)
 
@@ -515,10 +516,16 @@ def _run_yolo_detection(
                         emitter.print_event(ev)
                         events.append(ev)
                         entry_emitted.add(member_vid)
+                    # Report a group once, and again only when someone new joins it
+                    if group_reported.issuperset(group_vis_ids):
+                        continue
+                    group_reported.update(group_vis_ids)
+                    lead_session = tracker.get_session(group_vis_ids[0]) or {}
                     ev = emitter.emit_event(
                         EVENT_GROUP_ENTRY, camera_id,
                         visitor_id=group_vis_ids[0],
                         frame_number=frame_idx,
+                        is_staff=lead_session.get("is_staff", False),
                         group_size=len(group),
                         group_members=group_vis_ids,
                         zone_id="ENTRY_ZONE",
@@ -704,12 +711,13 @@ def _run_yolo_detection(
             if frame_idx % (sample_every * 60) == 0:
                 abandoned = billing_tracker.check_abandonments(current_unix_ts)
                 for vid in abandoned:
+                    session = tracker.get_session(vid) or {}
                     ev = emitter.emit_event(
                         EVENT_BILLING_QUEUE_ABANDON, camera_id, vid,
                         frame_number=frame_idx,
                         zone_id=billing_zone_id,
                         queue_depth=billing_tracker.queue_depth,
-                        is_staff=False,
+                        is_staff=session.get("is_staff", False),
                         confidence=0.9,
                     )
                     emitter.print_event(ev)
