@@ -46,14 +46,16 @@
 
 `detect.py` runs a per-camera inference loop. Each frame is passed to **YOLOv8n**, which returns bounding boxes for the `person` class. The model runs at the native frame rate of the feed; on a laptop CPU with a 1280×720 RTSP stream, inference sits around 12–18 fps, which is sufficient for retail analytics (people move slowly). Detections are filtered by a minimum confidence of 0.30 to prevent background objects triggering false events.
 
-`tracker.py` wraps **ByteTrack**, a multi-object tracking algorithm that handles occlusion by maintaining a two-stage buffer: high-confidence detections update existing tracks immediately; low-confidence ones are held until a matching high-confidence detection confirms them in a later frame. This means a person briefly obscured by a shelf does not cause a spurious EXIT event. The tracker also maintains a short exited-visitor pool for re-entry matching; once a prior visitor is matched, that exited record is consumed so multiple new tracks cannot attach to the same visitor.
+`detect.py` also runs **ByteTrack** (through Ultralytics' `model.track()`), a multi-object tracking algorithm that matches in two stages: high-confidence detections are matched to existing tracks first, then low-confidence ones are matched to the tracks left over. This helps a person briefly obscured by a shelf keep the same track ID.
+
+`tracker.py` gives each ByteTrack ID a stable `visitor_id`. It also maintains an exited-visitor pool for re-entry matching; once a prior visitor is matched, that exited record is consumed so multiple new tracks cannot attach to the same visitor.
 
 `detect.py` maintains per-visitor state keyed on the ByteTrack ID. It maps pixel coordinates to named zones using the bounding polygons in the store's layout file (`store_layout.json` for STORE_BLR_002, `store1_layout.json` for STORE_1, `store2_layout.json` for STORE_2) and emits typed events through `emit.py`. Each pipeline launcher (`run.sh`, `run_store1.sh`, `run_store2.sh`) exports the appropriate `STORE_ID` and layout path before invoking `detect.py`.
 - **ENTRY** — bounding box centroid crosses the store boundary inward for the first time for this visit
 - **ZONE_ENTER / ZONE_DWELL / ZONE_EXIT** — centroid enters/lingers in/leaves a product zone
 - **BILLING_QUEUE_JOIN / BILLING_QUEUE_ABANDON** — visitor reaches the billing zone; abandon if they leave without a POS match
 - **EXIT** — centroid crosses the store boundary outward
-- **REENTRY** — same ByteTrack appearance signature seen after a prior EXIT (handled by an appearance history cache)
+- **REENTRY** — a new track whose colour histogram matches a visitor who exited in the last 30 minutes (handled by the exited-visitor pool in `tracker.py`)
 
 ### Event stream
 
@@ -73,8 +75,8 @@ A single `index.html` with no build step. It polls metrics, funnel, heatmap, ano
 
 ```
 CCTV frame (any of 3 stores)
-  → detect.py (YOLOv8n inference, store-specific layout file)
-  → tracker.py (ByteTrack: assign stable visitor_id)
+  → detect.py (YOLOv8n inference + ByteTrack, store-specific layout file)
+  → tracker.py (map track IDs to stable visitor_id, match re-entries)
   → emit.py    (zone mapping: emit Event objects with store_id)
   → POST /events/ingest  (JSON batch)
   → ingestion.py (_ALIAS_MAP normalises store_id, dedup on event_id,
