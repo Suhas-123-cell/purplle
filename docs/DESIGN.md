@@ -13,10 +13,10 @@
          ▼           ▼              ▼               ▼
 ┌──────────────────────────────────────────────────────────────┐
 │                   pipeline/detect.py                         │
-│   YOLOv8n  ──►  ByteTrack  ──►  VisitorTracker (emit.py)    │
-│   (bounding boxes)  (stable IDs)   (zone mapping + events)  │
+│   YOLOv8n  ──►  ByteTrack  ──►  VisitorTracker (tracker.py)  │
+│   (bounding boxes)  (track IDs)    (visitor IDs, sessions)   │
 │                                                              │
-│   run.sh  ·  run_store1.sh  ·  run_store2.sh                │
+│   run.sh  ·  run_store1.sh  ·  run_store2.sh                 │
 └────────────────────────┬─────────────────────────────────────┘
                          │  HTTP POST /events/ingest
                          │  (batches ≤ 500 events, JSON)
@@ -97,7 +97,7 @@ POS data flows separately: the CSV is loaded into `pos_transactions` on API star
 
 **Group entry.** The detector operates at the bounding-box level. Three people entering together produce three separate detections, each assigned a unique ByteTrack ID and therefore a unique `visitor_id`. No merging occurs. This is intentional: each person is an independent shopping decision.
 
-**Occlusion.** ByteTrack's low-confidence buffer handles brief occlusion (under ~1 s). For longer occlusions the track is marked `lost` and held for up to 3 seconds before being terminated. If the person re-appears within 3 s, the track is re-linked and no EXIT/ENTRY pair is emitted. Confidence degrades gracefully: low-confidence events are emitted with their actual confidence value and `LOW_DETECTION_CONFIDENCE` review flags rather than being suppressed, so the API has full information to decide how to weight them.
+**Occlusion.** ByteTrack's second matching stage uses low-confidence detections to help a track survive brief occlusion. When a person is not detected at all, ByteTrack marks the track `lost` and keeps it for 30 processed frames, about 5 to 6 seconds at 25 to 30 fps with the default `--sample-every 5`. If it matches the person again in that time, they keep the same track ID and `visitor_id`. `detect.py` releases a visitor who has not been seen for 15 seconds into the exited-visitor pool, where a later colour-histogram match counts as a re-entry. Confidence degrades gracefully: low-confidence events are emitted with their actual confidence value and `LOW_DETECTION_CONFIDENCE` review flags rather than being suppressed, so the API has full information to decide how to weight them.
 
 **Stale camera feed.** The `/health` endpoint computes `lag_seconds` per camera as `reference_now - max(event.timestamp)`, where `reference_now` is the latest event timestamp for the store. For live streams this is effectively wall-clock time; for historical replay data it prevents false stale-feed alarms caused by running April data on a later date.
 
