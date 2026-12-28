@@ -181,7 +181,7 @@ Bottom section lists every camera the API has seen events from, with lag in seco
 
 1. `detect.py` reads each video frame (live RTSP or recorded `.mp4`) and runs **YOLOv8n** to detect `person` bounding boxes.
 2. `detect.py` follows people between frames with **ByteTrack** (`model.track()` with `bytetrack.yaml`). `tracker.py` gives each track ID a stable `visitor_id`, matches people who come back to recent visitors by colour histogram, and applies staff-like movement heuristics.
-3. `detect.py` maps spatial zones from `store_layout.json` onto pixel coordinates. When a tracked person crosses a zone boundary it emits the appropriate `EventType` (ENTRY, ZONE_ENTER, ZONE_DWELL, BILLING_QUEUE_JOIN, EXIT, REENTRY).
+3. `detect.py` splits each camera's frame into four quadrants and assigns them to that camera's zones in the store's layout file (`store_layout.json` for STORE_BLR_002). When a tracked person crosses a zone boundary it emits the appropriate `EventType` (ENTRY, ZONE_ENTER, ZONE_DWELL, BILLING_QUEUE_JOIN, EXIT, REENTRY).
 4. Events are batched (≤ 500) and POSTed to `/events/ingest`. The endpoint is idempotent — re-sending the same `event_id` increments the `duplicate` counter without writing a second row.
 5. Every event keeps its raw `confidence` and includes review metadata for low-confidence detections, ambiguous re-entry matches, and staff heuristics.
 

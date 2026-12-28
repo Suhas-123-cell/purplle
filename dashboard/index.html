@@ -817,6 +817,7 @@ function renderHealth(data) {
   setHealthPill((data?.status ?? 'ok') === 'ok');
   const cameras = data?.camera_statuses ?? [];
   if (!cameras.length) {
+    dom.camSum.textContent = '';
     dom.camPills.innerHTML = `<span style="font-size:12px;color:var(--t3);">No camera data.</span>`;
     return;
   }
@@ -849,7 +850,7 @@ async function refresh() {
       fetchJSON(`${API_BASE}/stores/${STORE_ID}/funnel`),
       fetchJSON(`${API_BASE}/stores/${STORE_ID}/heatmap`),
       fetchJSON(`${API_BASE}/stores/${STORE_ID}/anomalies`),
-      fetchJSON(`${API_BASE}/health`),
+      fetchJSON(`${API_BASE}/health?store_id=${STORE_ID}`),
     ]);
     clearError();
     renderMetrics(metrics);

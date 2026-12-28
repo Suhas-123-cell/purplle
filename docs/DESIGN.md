@@ -37,8 +37,7 @@
                          ▼
               dashboard/index.html
               (vanilla JS operations console)
-              store switcher dropdown — switches the 4 per-store API calls live
-              (/health always asks for STORE_BLR_002)
+              store switcher dropdown — switches all 5 API calls live
 ```
 
 ## Component descriptions
@@ -70,7 +69,7 @@ Store ID normalisation (`normalize_store_id`) uses `_ALIAS_MAP` — a dictionary
 
 ### Dashboard (`dashboard/`)
 
-A single `index.html` with no build step. It polls metrics, funnel, heatmap, anomalies, and health in parallel every 10 seconds, renders the results into DOM nodes, and shows an error banner while it keeps polling if the API is unreachable. The interface is an operations console: KPI strip, conversion funnel, zone dwell heatmap, anomaly detail, and camera feed status. A store switcher dropdown at the top of the page switches the active store for the metrics, funnel, heatmap, and anomalies calls live, enabling operators to compare STORE_BLR_002, STORE_1, and STORE_2 without reloading the page. The health call always asks for the default store, STORE_BLR_002, so camera feed status does not follow the switcher.
+A single `index.html` with no build step. It polls metrics, funnel, heatmap, anomalies, and health in parallel every 10 seconds, renders the results into DOM nodes, and shows an error banner while it keeps polling if the API is unreachable. The interface is an operations console: KPI strip, conversion funnel, zone dwell heatmap, anomaly detail, and camera feed status. A store switcher dropdown at the top of the page switches the active store for all 5 API calls live, enabling operators to compare STORE_BLR_002, STORE_1, and STORE_2 without reloading the page.
 
 ## Data flow (end-to-end)
 
@@ -85,7 +84,7 @@ CCTV frame (any of 3 stores)
   → SQLite  (all stores share one DB, partitioned by store_id)
   → GET /stores/{STORE_BLR_002 | STORE_1 | STORE_2}/metrics
          (aggregate EventRow + pos_transactions for that store)
-  → dashboard (store switcher selects the store for every call except /health)
+  → dashboard (store switcher selects active store; all 5 calls update live)
 ```
 
 POS data flows separately: the CSV is loaded into `pos_transactions` on API startup. The shared analytics layer joins CCTV-derived billing-zone events against POS timestamps to compute conversion rate. For compressed replay clips with no direct timestamp overlap, same-day POS orders are capped by observed billing-queue visitors.
